@@ -50,7 +50,8 @@ st[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z]
 *.stats
 *.pkl
 *.pkl*
-!openpilot/selfdrive/modeld/models/big_driving_tinygrad.pkl
+*_tinygrad.safetensors
+!openpilot/selfdrive/modeld/models/big_*_tinygrad.safetensors
 config.json
 compile_commands.json
 compare_runtime*.html
@@ -61,7 +62,6 @@ docs/_site/
 openpilot/selfdrive/pandad/pandad
 openpilot/cereal/services.h
 openpilot/cereal/gen
-openpilot/cereal/messaging/bridge
 openpilot/selfdrive/ui/translations/tmp
 openpilot/selfdrive/car/tests/cars_dump
 openpilot/system/camerad/camerad

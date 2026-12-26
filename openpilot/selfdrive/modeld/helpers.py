@@ -1,4 +1,5 @@
 import sys
+import time
 from pathlib import Path
 
 from openpilot.common.hardware import AGNOS
@@ -7,16 +8,19 @@ from openpilot.common.hardware.usb import CHESTNUT_USB_PRODUCT, USB_DEVICES_PATH
 MODELS_DIR = Path(__file__).resolve().parent / 'models'
 
 
-def modeld_pkl_path(chestnut: bool):
+def model_path(name: str, chestnut: bool = False):
   prefix = 'big_' if chestnut else ''
-  return MODELS_DIR / f'{prefix}driving_tinygrad.pkl'
+  return MODELS_DIR / f'{prefix}{name}_tinygrad.safetensors'
 
-def load_oob(path, chestnut=False):
+def load_model(name: str, chestnut: bool = False):
   from tinygrad import Context
-  device = 'USB+AMD:LLVM' if chestnut else 'QCOM' if AGNOS else 'METAL' if sys.platform == 'darwin' else 'CPU:LLVM'
+  device = 'USB+AMD:LLVM' if chestnut else 'QCOM:IR3' if AGNOS else 'METAL' if sys.platform == 'darwin' else 'CPU:LLVM'
   with Context(DEV=device):
-    from tinygrad_repo.examples.openpilot.helpers import load_pickle
-    return load_pickle(path, out_of_band=True)
+    from tinygrad_repo.examples.openpilot.helpers import load_artifact, retarget
+    artifact = load_artifact(model_path(name, chestnut))
+    if chestnut:
+      retarget(artifact['run'])
+    return artifact
 
 def chestnut_present() -> bool:
   for d in USB_DEVICES_PATH.glob("*"):
@@ -29,7 +33,16 @@ def chestnut_present() -> bool:
       pass
   return False
 
+def wait_for_chestnut(timeout: float = 10.) -> None:
+  # the cable is detected before chestnut enumerates
+  st = time.monotonic()
+  while not chestnut_present():
+    if time.monotonic() - st > timeout:
+      raise TimeoutError("chestnut did not enumerate")
+    time.sleep(0.1)
+
 def chestnut_compiled() -> bool:
-  path = modeld_pkl_path(chestnut=True)
-  return path.is_file() and all(
-    (MODELS_DIR / f'big_driving_warp_{size}_tinygrad.pkl').is_file() for size in ('1344x760', '1928x1208'))
+  path = model_path('driving', chestnut=True)
+  # the big model is only built for releases, in a dev checkout it's a git LFS pointer
+  return path.is_file() and path.stat().st_size > 1024 and all(
+    model_path(f'driving_warp_{size}', chestnut=True).is_file() for size in ('1344x760', '1928x1208'))

@@ -5,7 +5,6 @@ import contextlib
 import subprocess
 import time
 import functools
-from subprocess import Popen, PIPE, TimeoutExpired
 import zstandard as zstd
 
 LOG_COMPRESSION_LEVEL = 10  # little benefit up to level 15. level ~17 is a small step change
@@ -44,13 +43,6 @@ def sudo_write(val: str, path: str) -> None:
     except PermissionError:
       # fallback for debugfs files
       subprocess.run(f"sudo su -c 'echo {val} > {path}'", shell=True)
-
-
-def sudo_read(path: str) -> str:
-  try:
-    return subprocess.check_output(["sudo", "cat", "--", path], encoding='utf8').strip()
-  except Exception:
-    return ""
 
 
 class MovingAverage:
@@ -157,20 +149,6 @@ def run_cmd_default(cmd: list[str], default: str = "", cwd=None, env=None) -> st
     return default
 
 
-@contextlib.contextmanager
-def managed_proc(cmd: list[str], env: dict[str, str]):
-  proc = Popen(cmd, env=env, stdout=PIPE, stderr=PIPE)
-  try:
-    yield proc
-  finally:
-    if proc.poll() is None:
-      proc.terminate()
-    try:
-      proc.wait(timeout=5)
-    except TimeoutExpired:
-      proc.kill()
-
-
 def tabulate(tabular_data, headers=(), tablefmt="simple", floatfmt="g", stralign="left", numalign=None):
   rows = [list(row) for row in tabular_data]
 
@@ -204,7 +182,7 @@ def tabulate(tabular_data, headers=(), tablefmt="simple", floatfmt="g", stralign
       widths[i] = len(hdrs[i])
   for row in formatted:
     for i in range(ncols):
-      widths[i] = max(widths[i], max(len(ln) for ln in row[i].split('\n')))
+      widths[i] = max(widths[i], *(len(ln) for ln in row[i].split('\n')))
 
   def _align(s, w):
     if stralign == "center":
@@ -261,16 +239,15 @@ def retry(attempts=3, delay=1.0, ignore_failure=False):
   def decorator(func):
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
-      for _ in range(attempts):
+      for i in range(attempts):
         try:
           return func(*args, **kwargs)
-        except Exception:
+        except Exception as e:
           print(f"{func.__name__} failed, trying again")
           time.sleep(delay)
+          if i == attempts - 1 and not ignore_failure:
+            raise Exception(f"{func.__name__} failed after retry") from e
 
-      if ignore_failure:
-        print(f"{func.__name__} failed after retry")
-      else:
-        raise Exception(f"{func.__name__} failed after retry")
+      print(f"{func.__name__} failed after retry")
     return wrapper
   return decorator
